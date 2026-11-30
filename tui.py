@@ -176,7 +176,11 @@ def distribution(overlap):
 
 
 def row(left, right, width=30):
-    room = width - len(right)
+    # decision: a long value is cut with an ellipsis so the left label always keeps its place
+    keep = min(len(left), max(width // 3, 1)) + 1
+    if len(right) > width - keep:
+        right = right[:max(width - keep - 1, 0)] + "…"
+    room = max(width - len(right), 0)
     return f"{left[:room]:<{room}}{right}"
 
 

@@ -338,7 +338,7 @@ class Console(App):
     """
     BINDINGS = [
         ("q", "quit", "quit"), ("v", "view", "3d/slices"), ("s", "space", "native/mni"),
-        ("p", "palette", "colors"), ("n", "background", "scan mri"), ("t", "tumor_source", "tumor algorithm"),
+        ("p", "palette", "colors"), ("n", "background", "scan mri"), ("N", "switch_scan", "scan + tumor"), ("t", "tumor_source", "tumor algorithm"),
         Binding("a", "show_list('parcels')", "parcels", show=False),
         Binding("b", "show_list('functions')", "functions", show=False),
         Binding("c", "show_list('connectivity')", "connectivity", show=False),
@@ -1330,7 +1330,7 @@ class Console(App):
             self.draw()
             self.save_state()
 
-    VIEW_ACTIONS = ("view", "space", "palette", "show_list", "background", "tumor_source")
+    VIEW_ACTIONS = ("view", "space", "palette", "show_list", "background", "tumor_source", "switch_scan")
 
     def check_action(self, action, parameters):
         # decision: gray the key out instead of letting it do nothing
@@ -1343,7 +1343,7 @@ class Console(App):
             return self.mode in ("slices", "3d") or None
         if action == "tumor_source":
             return (self.mode == "slices" and self.space == "native" and self.slices is not None) or None
-        if action == "background":
+        if action in ("background", "switch_scan"):
             return (self.mode == "slices" and self.later is not None) or None
         if action == "show_list":
             return bool(self.scene)
@@ -1412,6 +1412,22 @@ class Console(App):
         self.refresh_layers()
         self.save_state()
         self.draw()
+
+    def action_switch_scan(self):
+        # decision: shift+n moves the whole view to the other scan, its mri and its tumor, keeping which tumor parts are on
+        self.action_background()
+        now, other = self.background, "1" if self.background == "2" else "2"
+        names = [name for name, *_ in SCAN_PARTS]
+        shown = {n for n in names if f"{now}:{n}" not in self.hidden_layers or f"{other}:{n}" not in self.hidden_layers}
+        self.hidden_layers |= {f"{other}:{n}" for n in names}
+        self.hidden_layers -= {f"{now}:{n}" for n in (shown or {"WT"})}
+        self.ensure_layers(KEYS - self.hidden_layers)
+        self.apply_layers()
+        self.refresh_layers()
+        self.refresh_list()
+        self.save_state()
+        self.draw()
+        self.say(f"showing {SCANS[now]}, its scan and its tumor")
 
     def action_palette(self):
         self.palette = "yba" if self.palette == "contrast" else "contrast"

@@ -1343,8 +1343,11 @@ class Console(App):
             return self.mode in ("slices", "3d") or None
         if action == "tumor_source":
             return (self.mode == "slices" and self.space == "native" and self.slices is not None) or None
-        if action in ("background", "switch_scan"):
+        if action == "background":
             return (self.mode == "slices" and self.later is not None) or None
+        # decision: shift+n also works in 3d, where it swaps which scan's tumor is drawn
+        if action == "switch_scan":
+            return (self.mode in ("slices", "3d") and self.later is not None) or None
         if action == "show_list":
             return bool(self.scene)
         return True

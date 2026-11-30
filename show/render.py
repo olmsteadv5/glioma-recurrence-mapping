@@ -7,6 +7,7 @@ from pathlib import Path
 import nibabel as nib
 import numpy as np
 import pyvista as pv
+from scipy import ndimage
 from vtkmodules.util.numpy_support import vtk_to_numpy
 from vtkmodules.vtkRenderingCore import vtkCellPicker, vtkWindowToImageFilter
 from PIL import Image, ImageDraw
@@ -404,6 +405,55 @@ class Scene:
             points, faces = surface
             np.savez_compressed(cache, vertices=points, faces=faces)
         self.actors[key] = self._mesh(points, faces, _hex(MISSED[phase]), 1.0)
+
+    # decision: white matter, fluid and tumor left out in 3d, their surfaces wrap everything and hide what's inside
+    TISSUE_SKIP = {"SEG": {0, 2, 41, 7, 46, 24}, "TS": {0, 1, 5, 18}}
+    # decision: cortex see-through so deep structures and the tumor read through it
+    CORTEX_ALPHA, DEEP_ALPHA = 28, 235
+
+    def ensure_tissue(self, name):
+        # explainer: the pre-op scan's own label map, already on this scene's grid, one surface per structure
+        key = "S:" + name
+        if key in self.actors or self.space != "native":
+            return
+        source = out_dir(self.subject) / f"{LABEL_MAPS[name]}.nii.gz"
+        if not source.exists():
+            return
+        cache = cache_dir(self.subject) / f"tissue_{name}_surfaces.npz"
+        if cache.exists() and cache.stat().st_mtime >= source.stat().st_mtime:
+            held = np.load(cache)
+            points, faces, colors = held["vertices"], held["faces"], held["colors"]
+        else:
+            image = nib.load(source)
+            data = np.asarray(image.dataobj).astype(np.int32)
+            table = label_table(name)
+            cortex = (lambda v: v in (2, 6)) if name == "TS" else (lambda v: v in (3, 42, 8, 47) or 1000 <= v < 3000)
+            points, faces, colors, offset = [], [], [], 0
+            boxes = ndimage.find_objects(data)
+            for index, box in enumerate(boxes):
+                value = index + 1
+                if box is None or value in self.TISSUE_SKIP[name] or value not in table:
+                    continue
+                # explainer: contour a padded crop, the whole volume per label would take minutes
+                box = tuple(slice(max(b.start - 2, 0), min(b.stop + 2, n)) for b, n in zip(box, data.shape))
+                shift = np.eye(4)
+                shift[:3, 3] = [b.start for b in box]
+                surface = tumor_surface((data[box] == value).astype(np.int16), image.affine @ shift, 1)
+                if surface is None:
+                    continue
+                v, f = surface
+                alpha = self.CORTEX_ALPHA if cortex(value) else self.DEEP_ALPHA
+                points.append(v)
+                faces.append(np.asarray(f) + offset)
+                colors.append(np.tile([*table[value][1], alpha], (len(v), 1)))
+                offset += len(v)
+            if not points:
+                return
+            points, faces, colors = np.vstack(points), np.vstack(faces), np.vstack(colors).astype(np.uint8)
+            np.savez_compressed(cache, vertices=points, faces=faces, colors=colors)
+        poly = pv.PolyData(points, np.hstack([np.full((len(faces), 1), 3), faces]).ravel())
+        poly.point_data["rgba"] = colors
+        self.actors[key] = self.plotter.add_mesh(poly, scalars="rgba", rgba=True, smooth_shading=True)
 
     def ensure_ends(self, phase):
         key = "W:ends" + phase

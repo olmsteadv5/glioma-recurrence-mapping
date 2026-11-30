@@ -64,7 +64,7 @@ LAYERS = [("shell", "brain surface", "#a89984", 0),
           ("--t", "tracts through the tumor shown", "", 0),
           ("tracts:1", "through pre-op tumor", "#%02x%02x%02x" % render.TRACTS["1"], 0),
           ("tracts:2", "through follow-up tumor", "#%02x%02x%02x" % render.TRACTS["2"], 0),
-          ("--s", "tissue segmentation \u00b7 slices", "", 0),
+          ("--s", "tissue segmentation", "", 0),
           ("S:SEG", "SynthSeg robust", "#83a598", 0),
           ("S:TS", "TumorSynth", "#d3869b", 0)]
 # explainer: tissue maps take turns, two colored maps at once can't be read
@@ -457,6 +457,8 @@ class Console(App):
         for phase in render.WALK_PHASES:
             if "W:ends" + phase in keys:
                 self.scene.ensure_ends(phase)
+        for key in set(TISSUE_KEYS) & set(keys):
+            self.scene.ensure_tissue(key[2:])
         if self.later and any(k.startswith("C:") for k in keys):
             self.scene.ensure_compare(self.subject, self.later)
 

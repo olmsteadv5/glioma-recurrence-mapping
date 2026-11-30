@@ -1427,7 +1427,6 @@ class Console(App):
         self.refresh_list()
         self.save_state()
         self.draw()
-        self.say(f"showing {SCANS[now]}, its scan and its tumor")
 
     def action_palette(self):
         self.palette = "yba" if self.palette == "contrast" else "contrast"

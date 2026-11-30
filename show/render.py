@@ -82,6 +82,10 @@ NRG = {"46": (177, 98, 134), "60": (126, 108, 204)}
 WALK_PHASES = tuple(WALK)
 TARGETS = {"walk": WALK, "nrg": NRG}
 TARGET_KEY = {"walk": "W:", "nrg": "T:"}
+# decision: what each dose level is judged on, 46 Gy covers the whole recurrence with its edema, the 60 Gy boost only the core
+MISSED_LABELS = {"46": (1, 2, 3), "60": (1, 3)}
+# explainer: neon so a miss can't be mistaken for any tissue or tumor color
+MISSED = {"46": (57, 255, 20), "60": (255, 0, 255)}
 
 
 def target_file(subject, kind, phase, space):
@@ -368,6 +372,38 @@ class Scene:
             points, faces = surface
             np.savez_compressed(cache, vertices=points, faces=faces)
         self.actors[key] = self._mesh(points, faces, _hex(TARGETS[kind][phase]), 0.22)
+
+    def ensure_missed(self, kind, phase):
+        # explainer: the follow-up tumor a plan left out, as its own neon surface, from the same target the 3d draws
+        key = f"X:{TARGET_KEY[kind]}{phase}"
+        if key in self.actors or self.later is None:
+            return
+        if self.space == "mni":
+            target = target_file(self.subject, kind, phase, "mni")
+            later = nib.load(out_dir(self.later) / "seg_in_mni.nii.gz")
+        else:
+            target = patient_target(self.subject, phase) if kind == "walk" else native_nrg(self.subject, phase)
+            later = follow_up_on_first(self.subject, self.later)
+        if target is None:
+            return
+        plan = np.asarray(nib.load(target).dataobj) > 0
+        tumor = np.asarray(later.dataobj)
+        if plan.shape != tumor.shape:
+            return
+        cache = pair_cache(self.subject) / f"missed_{kind}_{phase}{'' if self.space == 'mni' else '_native'}.npz"
+        if cache.exists() and cache.stat().st_mtime >= max(Path(target).stat().st_mtime, (out_dir(self.later) / "seg.nii.gz").stat().st_mtime):
+            held = np.load(cache)
+            points, faces = held["vertices"], held["faces"]
+        else:
+            missed = np.isin(tumor, MISSED_LABELS[phase]) & ~plan
+            if not missed.any():
+                return
+            surface = tumor_surface(missed.astype(np.int16), later.affine, 1)
+            if surface is None:
+                return
+            points, faces = surface
+            np.savez_compressed(cache, vertices=points, faces=faces)
+        self.actors[key] = self._mesh(points, faces, _hex(MISSED[phase]), 1.0)
 
     def ensure_ends(self, phase):
         key = "W:ends" + phase
@@ -1190,6 +1226,7 @@ class Slices:
         self.targets, self.show_targets = {}, set()
         # explainer: which tissue map is laid over the slices, and which tumor segmentation each scan shows
         self.show_tissue, self.source = None, {"1": "B", "2": "B"}
+        self.show_missed = False
         self.compare, self.pair = {}, None
         self.load(space)
 
@@ -1440,6 +1477,17 @@ class Slices:
             ring = outline(lab2 == value)
             if ring.any():
                 rgb[ring] = np.array(color, dtype=np.uint8)
+
+        # decision: recurrence a shown plan left out goes on last and solid, so a miss is never hidden under anything
+        if self.show_missed and "2" in getattr(self, "brats", {}):
+            later_seg = self._cut(self.brats["2"], which)
+            for phase in sorted({p for _, p in self.show_targets}):
+                for kind in sorted(k for k, p in self.show_targets if p == phase):
+                    mask = self._target(kind, phase)
+                    if mask is None:
+                        continue
+                    missed = np.isin(later_seg, MISSED_LABELS[phase]) & ~self._cut(mask, which)
+                    rgb[missed] = MISSED[phase]
 
         # decision: picked parcel last and solid so nothing tints it
         if self.lit and self.lit in self.involved:

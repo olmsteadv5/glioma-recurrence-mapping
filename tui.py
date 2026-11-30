@@ -55,6 +55,7 @@ LAYERS = [("shell", "brain surface", "#a89984", 0),
           ("W:60", "walk-down 60 Gy", "#%02x%02x%02x" % render.WALK["60"], 0),
           ("W:ends46", "walk endpoints 46 Gy", "#%02x%02x%02x" % render.WALK["46"], 1),
           ("W:ends60", "walk endpoints 60 Gy", "#%02x%02x%02x" % render.WALK["60"], 1),
+          ("miss", "missed recurrence (neon)", "#39ff14", 0),
           ("--2", SCANS["2"], "", 0),
           *scan_rows("2"),
           ("C:both", "in both scans", "#ebdbb2", 0),
@@ -661,7 +662,7 @@ class Console(App):
             # explainer: TumorSynth has one whole-tumor label, so a scan switched to it has no parts to list
             if key[:2] in ("1:", "2:") and not key.endswith(":WT") and self.slices and self.on_tumorsynth(key[0]):
                 return False
-            if key in ("--2", "C:both", "C:new", "C:gone", "tracts:2") or key.startswith("2:"):
+            if key in ("--2", "C:both", "C:new", "C:gone", "tracts:2", "miss") or key.startswith("2:"):
                 if not self.later:
                     return False
             if native and key.startswith("C:"):
@@ -733,6 +734,15 @@ class Console(App):
             return
         tracts = {k for k, *_ in LAYERS if k.startswith("tracts:")}
         self.scene.show_crossing({k[7:] for k in tracts - self.hidden_layers})
+        # explainer: a plan's misses show only while that plan and the miss toggle are both on
+        for kind, prefix in render.TARGET_KEY.items():
+            for phase in render.WALK_PHASES:
+                on = "miss" not in self.hidden_layers and prefix + phase not in self.hidden_layers
+                if on:
+                    self.scene.ensure_missed(kind, phase)
+                actor = self.scene.actors.get(f"X:{prefix}{phase}")
+                if actor is not None:
+                    actor.visibility = on
         for key, *_ in LAYERS:
             if key.startswith("--"):
                 continue
@@ -797,6 +807,7 @@ class Console(App):
                 whole = f"{scan}:WT" not in self.hidden_layers
             self.slices.whole[scan] = render.TISSUE[0] if whole else None
         self.slices.show_tissue = next((k[2:] for k in TISSUE_KEYS if k not in self.hidden_layers), None)
+        self.slices.show_missed = "miss" not in self.hidden_layers
         self.slices.show_targets = {(kind, p) for kind, prefix in render.TARGET_KEY.items()
                                     for p in render.WALK_PHASES if prefix + p not in self.hidden_layers}
         self.slices.compare = {}

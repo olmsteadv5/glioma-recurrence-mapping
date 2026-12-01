@@ -71,6 +71,8 @@ def coverage_chart(share, n, out):
         ax.grid(axis="y", color=RULE, lw=0.6)
     axes[0].set_ylabel("Patients with at least 95%\nof their recurrence inside")
     fig.subplots_adjust(wspace=0.55)
+    fig.suptitle("Each line shows the share of patients with at least 95% of their recurrence inside the margin",
+                 x=0.0, y=1.08, ha="left", color=INK, fontsize=10)
     fig.text(0.0, -0.06, "Margin grown from enhancing tumor plus resection cavity, as in EORTC 26981. "
              "Each line is one cohort. Number of patients in brackets.", color=FAINT, fontsize=7.5)
     for ext in ("png", "svg"):
@@ -100,9 +102,11 @@ def cost_chart(share, ml, out):
         ax.grid(axis="y", color=RULE, lw=0.6)
         ax.set_xlabel("Treated brain (mL, median)")
     axes[0].set_ylabel("Patients with at least 95% of\nFLAIR recurrence inside")
-    fig.text(0.0, -0.08, "Solid line: margin grown from the enhancing tumor (EORTC style), 0 to 30 mm. "
-             "Dotted grey: margin grown from the whole FLAIR abnormality (US NRG 46 Gy phase), 0 to 30 mm.",
-             color=FAINT, fontsize=7.5)
+    fig.suptitle("Every line and circle shows the share of patients with at least 95% of their FLAIR recurrence inside the margin",
+                 x=0.0, y=1.1, ha="left", color=INK, fontsize=10)
+    fig.text(0.0, -0.08, "Solid line: margin grown from the enhancing tumor (EORTC style), 0 to 30 mm. Coloured circles: that margin at 2 cm and 3 cm.\n"
+             "Dotted grey line: margin grown from the whole FLAIR abnormality, 0 to 30 mm. Grey circle: that margin at 2 cm, the US NRG 46 Gy plan.",
+             color=SOFT, fontsize=7.5, va="top", linespacing=1.5)
     for ext in ("png", "svg"):
         fig.savefig(out / f"margin_3cm_cost.{ext}")
     plt.close(fig)

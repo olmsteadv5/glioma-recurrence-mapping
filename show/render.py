@@ -171,6 +171,14 @@ def fit(image, size, background=PANEL):
     return canvas
 
 
+def outer(points, faces):
+    # explainer: keep the biggest connected piece, a small closed gap inside the brain mask contours as a floating bubble
+    faces = np.asarray(faces)
+    mesh = pv.PolyData(np.asarray(points), np.hstack([np.full((len(faces), 1), 3), faces]).ravel())
+    mesh = mesh.connectivity("largest").extract_surface(algorithm="dataset_surface")
+    return np.asarray(mesh.points), np.asarray(mesh.faces).reshape(-1, 4)[:, 1:]
+
+
 class Scene:
     # decision: one plotter per subject, only the camera moves between frames
 
@@ -188,7 +196,7 @@ class Scene:
         colors = atlas.colors(palette)
         involved = [r["parcel"] for r in overlap["parcels"]]
 
-        shell = atlas.brain() if space == "mni" else self._brain(subject)
+        shell = outer(*(atlas.brain() if space == "mni" else self._brain(subject)))
         self.actors["shell"] = self._mesh(*shell, _hex(SHELL), 0.15)
 
         for name in involved if space == "mni" else ():
@@ -1302,8 +1310,8 @@ class Slices:
         # decision: the pipeline owns the moved T1, the viewer only fills it in if missing. its own copies redo when the map or the fit is newer
         if source.exists() and (not dest.exists() or name != "T1"
                                 and dest.stat().st_mtime < max(source.stat().st_mtime, rigid.stat().st_mtime)):
-            # decision: label maps move with label interpolation, linear would invent structures between two
-            labels = ["-ri", "LABEL", "0.2vox"] if name in LABEL_MAPS else []
+            # decision: label maps move nearest neighbour, label interpolation holds one volume per label and a parcellated map runs the laptop out of memory
+            labels = ["-ri", "NN"] if name in LABEL_MAPS else []
             subprocess.run(["greedy", "-d", "3",
                             "-rf", str(anatomy(stripped_dir(self.later), self.later)), *labels,
                             "-rm", str(source), str(dest),
